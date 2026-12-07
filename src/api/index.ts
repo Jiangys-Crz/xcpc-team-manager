@@ -2,6 +2,8 @@
 import http from '@/utils/http'
 import type {
   ActiveMemberExportRow,
+  MemberListRow,
+  PracticeDateRange,
   MemberWriteData,
   OjInfo,
   Status,
@@ -15,7 +17,7 @@ import type { LeaderboardResponse } from '@/types/rating'
 // 1. 获取成员列表
 // 泛型指定为 User[]，那么返回值类型自动就是 Promise<User[]>
 export const getMembersApi = (params?: UserParams) => {
-  return http.get<PageResult<User>>('/users', params)
+  return http.get<PageResult<MemberListRow>>('/users', params)
 }
 
 // 2. 登录接口
@@ -76,8 +78,8 @@ export const batchUpdateMembersApi = (data: {
   trainingTeam?: TrainingTeam
 }) => http.put<BatchMemberUpdateResult>('/users/batch/membership', data)
 
-export const exportActiveMembersApi = () => {
-  return http.get<ActiveMemberExportRow[]>('/users/export/active')
+export const exportActiveMembersApi = (range?: PracticeDateRange) => {
+  return http.get<ActiveMemberExportRow[]>('/users/export/active', range)
 }
 
 export const getUserProfileApi = () => {

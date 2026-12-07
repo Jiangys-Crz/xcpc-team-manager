@@ -16,9 +16,6 @@
           >
             导出现役队员
           </el-button>
-          <el-button type="warning" plain :icon="Refresh" @click="handleOpenBatchRefresh">
-            批量刷新数据
-          </el-button>
           <el-button type="primary" :icon="Plus" @click="openDialog('add')"> 新增队员 </el-button>
         </div>
       </div>
@@ -91,6 +88,19 @@
               />
             </el-select>
           </el-form-item>
+          <el-form-item label="官网刷题统计日期（北京时间，含起止日）" class="practice-range">
+            <el-date-picker
+              v-model="practiceRange"
+              type="daterange"
+              value-format="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              range-separator="至"
+              clearable
+            />
+            <el-button v-if="practiceRange" link type="primary" @click="practiceRange = null">查看累计</el-button>
+          </el-form-item>
         </div>
         <div class="filter-footer">
           <div class="filter-summary" role="status" aria-live="polite">
@@ -104,9 +114,12 @@
               >共 <strong>{{ pagination.total }}</strong> 名队员</span
             >
           </div>
-          <el-button :icon="RefreshRight" :disabled="!hasActiveFilters" @click="handleReset"
-            >重置筛选</el-button
-          >
+          <div class="filter-actions">
+            <el-button :icon="Refresh" :disabled="loading" @click="fetchData">刷新官网统计</el-button>
+            <el-button :icon="RefreshRight" :disabled="!hasActiveFilters" @click="handleReset"
+              >重置筛选</el-button
+            >
+          </div>
         </div>
       </el-form>
     </el-card>
@@ -157,6 +170,12 @@
         >
       </div>
 
+      <p class="practice-caption">
+        {{ rangeCaption(practiceRange) }}<span v-if="!practiceRange"> · 每小时同步</span>
+        <span v-if="!loading && tableData.some((row) => row.websitePracticeStatus === 'unavailable')">
+          · 本页部分队员暂无官网统计数据
+        </span>
+      </p>
       <el-table
         ref="memberTable"
         class="member-table"
@@ -169,13 +188,14 @@
         scrollbar-always-on
         :scrollbar-tabindex="0"
         @selection-change="handleSelectionChange"
+        @sort-change="handleSortChange"
       >
         <template #empty>
           <el-empty
             v-if="!loading"
             :image-size="88"
             :description="
-              hasActiveFilters ? '没有找到符合条件的队员，可调整筛选条件' : '暂无队员信息'
+              loadFailed ? '队员列表加载失败，可点击刷新官网统计重试' : hasActiveFilters ? '没有找到符合条件的队员，可调整筛选条件' : '暂无队员信息'
             "
           />
           <span v-else>正在加载队员信息…</span>
@@ -245,27 +265,15 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="lastMonthSolved" align="center" label="上次结算" min-width="110">
-          <template #default="{ row }">
-            <span class="last-solve">{{ row.lastMonthSolved || 0 }}</span>
-          </template>
-        </el-table-column>
-
         <el-table-column
-          prop="problemNumber"
+          prop="websitePracticeCount"
           align="center"
-          label="总刷题数"
-          min-width="150"
-          sortable
+          :label="practiceRange ? '官网区间刷题量' : '官网累计刷题量'"
+          min-width="165"
+          sortable="custom"
         >
           <template #default="{ row }">
-            <span class="problem-num">{{ row.problemNumber }}</span>
-            <span
-              v-if="row.problemNumber - (row.lastMonthSolved || 0) > 0"
-              style="font-size: 12px; color: #67c23a; margin-left: 4px"
-            >
-              (+{{ row.problemNumber - (row.lastMonthSolved || 0) }})
-            </span>
+            <span :class="{ 'problem-num': row.websitePracticeCount != null }">{{ practiceValue(row) }}</span>
           </template>
         </el-table-column>
 
@@ -292,9 +300,6 @@
                   <el-dropdown-menu>
                     <el-dropdown-item @click="openHistoryDialog(row)">荣誉档案</el-dropdown-item>
                     <template v-if="userStore.isAdmin">
-                      <el-dropdown-item @click="updateProblemSolved(row)"
-                        >刷新题量</el-dropdown-item
-                      >
                       <el-dropdown-item
                         v-if="row.username === 'admin'"
                         @click="handleResetPassword(row)"
@@ -312,7 +317,7 @@
         </el-table-column>
       </el-table>
 
-      <div class="pagination-wrapper">
+      <div v-if="!loadFailed" class="pagination-wrapper">
         <el-pagination
           v-model:current-page="pagination.page"
           v-model:page-size="pagination.pageSize"
@@ -326,7 +331,6 @@
       </div>
     </el-card>
 
-    <BatchRefreshDrawer ref="batchDrawerRef" />
     <el-dialog v-model="studentBatchVisible" title="按学号批量修改队员" width="min(620px, 94vw)">
       <el-alert
         type="info"
@@ -571,6 +575,14 @@
           <el-descriptions-item label="邮箱" :span="2">{{
             currentUser.email
           }}</el-descriptions-item>
+          <el-descriptions-item v-if="detailPractice" :label="detailPractice.caption" :span="2">
+            {{ practiceValue(detailPractice.stats) }}
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="detailPractice?.stats.websitePracticeSyncedAt" label="官网统计更新时间（北京时间）" :span="2"
+          >
+            {{ beijingDateTime.format(new Date(detailPractice.stats.websitePracticeSyncedAt)) }}
+          </el-descriptions-item>
           <el-descriptions-item label="状态">
             <el-tag :type="currentUser.status === 'Active' ? 'success' : 'primary'" size="small">
               {{ currentUser.status === 'Active' ? '现役' : '⭐已退役' }}
@@ -648,10 +660,12 @@ import {
   type BatchMemberUpdateResult,
   exportActiveMembersApi,
   getUserDetailApi,
-  refreshUserSolvedApi,
 } from '@/api'
 import type {
   MemberWriteData,
+  MemberListRow,
+  PracticeDateRange,
+  WebsitePracticeStats,
   TrainingTeam,
   Status,
   User,
@@ -667,7 +681,6 @@ import {
   type FormRules,
   type TableInstance,
 } from 'element-plus'
-import BatchRefreshDrawer from './components/BatchRefreshDrawer.vue'
 import UserContestHistory from './components/UserContestHistory.vue'
 import { resetUserPasswordApi } from '@/api/config'
 import { useUserStore } from '@/stores/user'
@@ -690,7 +703,21 @@ const updateCompactTable = (event: MediaQueryListEvent) => {
 const submitting = ref(false)
 const batchUpdating = ref(false)
 const exporting = ref(false)
-const tableData = ref<User[]>([])
+const tableData = ref<MemberListRow[]>([])
+const beijingDateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short', hour12: false,
+})
+type DatePair = [string, string]
+const practiceRange = ref<DatePair | null>(null)
+const practiceSort = ref<UserParams['practiceSort']>()
+const dateParams = (range: DatePair | null): PracticeDateRange =>
+  range ? { startDate: range[0], endDate: range[1] } : {}
+const rangeCaption = (range: DatePair | null) =>
+  range ? `官网刷题量 · ${range[0]} 至 ${range[1]}（北京时间）` : '官网累计刷题量'
+const practiceValue = (row: WebsitePracticeStats) =>
+  row.websitePracticeCount ?? (row.websitePracticeStatus === 'unbound' ? '未绑定官网账号' : '暂无数据')
+const detailPractice = ref<{ stats: WebsitePracticeStats; caption: string }>()
+
 const selectedMembers = ref<User[]>([])
 const batchTrainingTeam = ref<TrainingTeam>()
 const batchStatus = ref<Status>()
@@ -724,7 +751,6 @@ const pagination = reactive({
   pageSize: 10,
   total: 0,
 })
-const batchDrawerRef = ref()
 const userStore = useUserStore()
 
 const filterForm = reactive<Record<string, string>>({
@@ -738,7 +764,7 @@ const filterForm = reactive<Record<string, string>>({
   trainingTeam: '',
 })
 const hasActiveFilters = computed(() =>
-  Object.values(filterForm).some((value) => typeof value === 'string' && Boolean(value.trim())),
+  Boolean(practiceRange.value) || Boolean(practiceSort.value) || Object.values(filterForm).some((value) => typeof value === 'string' && Boolean(value.trim())),
 )
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let requestId = 0
@@ -761,7 +787,6 @@ const initialForm: MemberWriteData = {
   role: 'Member',
   status: 'Active',
   trainingTeam: 'Second',
-  problemNumber: 0,
   createdAt: '',
 }
 
@@ -784,42 +809,17 @@ const rules = reactive<FormRules<MemberWriteData>>({
   professional: [{ required: true, message: '专业必填', trigger: 'blur' }],
 })
 
-const handleOpenBatchRefresh = () => {
-  batchDrawerRef.value?.open()
-}
-
 // 🟢 [修复] 查看详情逻辑
-const handleView = async (row: User) => {
+const handleView = async (row: MemberListRow) => {
+  const caption = rangeCaption(practiceRange.value)
   try {
     const res = await getUserDetailApi(row._id!)
     currentUser.value = res
+    detailPractice.value = { stats: row, caption }
     viewVisible.value = true
   } catch (error) {
     console.error(error)
     ElMessage.error('获取详情失败')
-  }
-}
-
-const updateProblemSolved = async (row: User) => {
-  try {
-    await ElMessageBox.confirm(`确定要重新同步 ${row.realName} 的刷题总数吗?`, '提示', {
-      type: 'primary',
-    })
-    try {
-      const res = await refreshUserSolvedApi(row._id as string)
-      if (res.errors.length > 0) {
-        ElMessage.warning(
-          `${row.realName} 部分同步成功, 新增 ${res.increment} 题， 失败信息: ${res.errors}`,
-        )
-      } else {
-        ElMessage.success(`${row.realName} 同步成功, 新增: ${res.increment} 题`)
-      }
-    } catch (error: any) {
-      console.log(error)
-    }
-    fetchData()
-  } catch (e: any) {
-    console.log(e)
   }
 }
 
@@ -987,7 +987,13 @@ const downloadExcelFile = (filename: string, rows: ExcelCell[][]) => {
 const handleExportActiveMembers = async () => {
   exporting.value = true
   try {
-    const activeMembers = await exportActiveMembersApi()
+    const range = practiceRange.value
+    const activeMembers = await exportActiveMembersApi(dateParams(range))
+    const platforms = [
+      ['CodeForces', 'Codeforces'], ['AtCoder', 'AtCoder'], ['NowCoder', '牛客'],
+      ['Luogu', '洛谷'], ['CWNUOJ', '校内 OJ'],
+    ] as const
+    const scope = range ? `北京时间 ${range[0]} 至 ${range[1]}` : '累计'
 
     if (activeMembers.length === 0) {
       return ElMessage.warning('暂无现役队员可导出')
@@ -1014,12 +1020,8 @@ const handleExportActiveMembers = async () => {
         '洛谷账号',
         '校内OJ账号',
         'VJudge账号',
-        'Codeforces刷题数',
-        'AtCoder刷题数',
-        '牛客刷题数',
-        '洛谷刷题数',
-        '校内OJ刷题数',
-        '总刷题数',
+        ...platforms.map(([, label]) => `官网 ${label} 刷题量（${scope}）`),
+        `官网总刷题量（${scope}）`,
       ],
       ...activeMembers.map((member) => [
         member.realName,
@@ -1041,17 +1043,15 @@ const handleExportActiveMembers = async () => {
         asTextCell(member.ojInfo?.lg),
         asTextCell(member.ojInfo?.cwnuoj),
         asTextCell(member.ojInfo?.vjudge),
-        String(member.ojStats?.codeforces ?? 0),
-        String(member.ojStats?.atcoder ?? 0),
-        String(member.ojStats?.nowcoder ?? 0),
-        String(member.ojStats?.luogu ?? 0),
-        String(member.ojStats?.cwnuoj ?? 0),
-        String(member.problemNumber ?? 0),
+        ...platforms.map(([key]) => member.websitePracticePlatforms
+          ? String(member.websitePracticePlatforms[key] ?? 0)
+          : member.websitePracticeStatus === 'unbound' ? '未绑定官网账号' : '暂无数据'),
+        String(practiceValue(member)),
       ]),
     ]
 
-    const date = new Date().toISOString().slice(0, 10)
-    downloadExcelFile(`现役队员名单-${date}.xls`, rows)
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+    downloadExcelFile(`现役队员名单-${range ? range.join('至') : '累计'}-${date}.xls`, rows)
     ElMessage.success(`已导出 ${activeMembers.length} 名现役队员`)
   } catch (error) {
     console.error(error)
@@ -1065,11 +1065,14 @@ const fetchData = async () => {
   clearTimeout(searchTimer)
   const currentRequest = ++requestId
   loading.value = true
+  lastFetchAt = Date.now()
   loadFailed.value = false
   const filterText = (key: string) => (filterForm[key] || '').trim()
   const params: UserParams = {
     page: pagination.page,
     pageSize: pagination.pageSize,
+    ...dateParams(practiceRange.value),
+    ...(practiceSort.value && { practiceSort: practiceSort.value }),
     ...(filterText('username') && { account: filterText('username') }),
     ...(filterText('realName') && { realName: filterText('realName') }),
     ...(filterText('college') && { college: filterText('college') }),
@@ -1086,9 +1089,12 @@ const fetchData = async () => {
     memberTable.value?.clearSelection()
     tableData.value = res.list
     pagination.total = res.total
-  } catch (error) {
-    if (!disposed && currentRequest === requestId) loadFailed.value = true
-    console.error(error)
+  } catch {
+    if (!disposed && currentRequest === requestId) {
+      loadFailed.value = true
+      tableData.value = []
+      memberTable.value?.clearSelection()
+    }
   } finally {
     if (!disposed && currentRequest === requestId) loading.value = false
   }
@@ -1102,6 +1108,9 @@ const handleSearch = () => {
 const handleReset = () => {
   resettingFilters = true
   Object.keys(filterForm).forEach((key) => (filterForm[key] = ''))
+  practiceRange.value = null
+  practiceSort.value = undefined
+  memberTable.value?.clearSort()
   resettingFilters = false
   pagination.page = 1
   fetchData()
@@ -1123,16 +1132,23 @@ watch(
 )
 
 watch(
-  () => [filterForm.gender, filterForm.status, filterForm.role, filterForm.trainingTeam],
+  () => [filterForm.gender, filterForm.status, filterForm.role, filterForm.trainingTeam, practiceRange.value],
   () => {
     if (!resettingFilters) handleSearch()
   },
   { flush: 'sync' },
 )
 
+const handleSortChange = ({ prop, order }: { prop?: string; order: 'ascending' | 'descending' | null }) => {
+  const sort = prop === 'websitePracticeCount' && order ? (order === 'ascending' ? 'asc' : 'desc') : undefined
+  if (sort === practiceSort.value) return
+  practiceSort.value = sort
+  if (!resettingFilters) handleSearch()
+}
+
 const handleSizeChange = (val: number) => {
   pagination.pageSize = val
-  fetchData()
+  handleSearch()
 }
 
 const handlePageChange = (val: number) => {
@@ -1145,7 +1161,6 @@ const openDialog = (type: 'add' | 'edit', row?: User) => {
   dialogVisible.value = true
   if (type === 'add') {
     Object.assign(form, initialForm)
-    form.problemNumber = 0
     delete form._id
     setTimeout(() => formRef.value?.clearValidate(), 0)
   } else if (row) {
@@ -1219,7 +1234,18 @@ const openHistoryDialog = (row: User) => {
   contestDialogVisible.value = true
 }
 
+const refreshInterval = 5 * 60_000
+let lastFetchAt = 0
+let refreshTimer: number | undefined
+const refreshWhenVisible = () => {
+  if (document.visibilityState !== 'visible' || loading.value || Date.now() - lastFetchAt < refreshInterval) return
+  if (selectedMembers.value.length || dialogVisible.value || viewVisible.value || studentBatchVisible.value || contestDialogVisible.value) return
+  void fetchData()
+}
+
 onMounted(() => {
+  refreshTimer = window.setInterval(refreshWhenVisible, refreshInterval)
+  document.addEventListener('visibilitychange', refreshWhenVisible)
   tableMedia.addEventListener('change', updateCompactTable)
   fetchData()
 })
@@ -1227,11 +1253,25 @@ onUnmounted(() => {
   disposed = true
   ++requestId
   clearTimeout(searchTimer)
+  window.clearInterval(refreshTimer)
+  document.removeEventListener('visibilitychange', refreshWhenVisible)
   tableMedia.removeEventListener('change', updateCompactTable)
 })
 </script>
 
 <style scoped lang="scss">
+.practice-range {
+  grid-column: 1 / -1;
+  :deep(.el-form-item__content) { gap: 8px; }
+  :deep(.el-date-editor) { max-width: 340px; min-width: 0; }
+}
+.practice-caption {
+  margin: 0 0 12px;
+  color: var(--el-text-color-regular);
+  font-size: 14px;
+}
+.filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-actions .el-button { margin-left: 0; }
 .batch-student-input {
   margin-top: 16px;
 }

@@ -61,7 +61,7 @@ export interface User {
   avatar: string
   ojInfo: OjInfo
   associationOjSyncedAt?: string | null
-  problemNumber: number
+  problemNumber: number | null
   rating: number
   ratingInfo?: RatingInfo
   lastMonthSolved?: number
@@ -69,10 +69,24 @@ export interface User {
   ojState?: ojStats
 }
 
-export type MemberWriteData = Omit<User, 'ojInfo' | 'associationIdentity' | 'associationOjSyncedAt' | 'rating' | 'ratingInfo'>
+export type MemberWriteData = Omit<User, 'ojInfo' | 'associationIdentity' | 'associationOjSyncedAt' | 'rating' | 'ratingInfo' | 'problemNumber'>
 
 // 定义查询参数接口
-export interface UserParams {
+export interface WebsitePracticeStats {
+  websitePracticeCount: number | null
+  websitePracticeStatus: 'ready' | 'unbound' | 'unavailable'
+  websitePracticeSyncedAt: string | null
+  websitePracticePlatforms: Record<string, number> | null
+}
+
+export type MemberListRow = User & WebsitePracticeStats
+export interface PracticeDateRange {
+  startDate?: string
+  endDate?: string
+}
+
+export interface UserParams extends PracticeDateRange {
+  practiceSort?: 'asc' | 'desc'
   account?: string
   page?: number
   pageSize?: number
@@ -101,7 +115,7 @@ export interface LoginResult {
   message: string
 }
 
-export interface ActiveMemberExportRow {
+export interface ActiveMemberExportRow extends WebsitePracticeStats {
   username: string
   realName: string
   gender: Gender | string
@@ -116,7 +130,7 @@ export interface ActiveMemberExportRow {
   role: Role | string
   status: Status | string
   trainingTeam?: TrainingTeam
-  problemNumber: number
+  problemNumber: number | null
   ojInfo?: OjInfo
   ojStats?: Partial<ojStats>
 }

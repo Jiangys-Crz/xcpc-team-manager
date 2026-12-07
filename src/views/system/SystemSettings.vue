@@ -84,10 +84,10 @@
                   <el-icon><Refresh /></el-icon>
                 </div>
                 <div class="tool-content">
-                  <h4>全队刷题数</h4>
-                  <p>更新队员在各 OJ 的刷题总量。</p>
+                  <h4>训练历史刷题统计</h4>
+                  <p>从各 OJ 刷新训练历史统计。队员列表的累计刷题量由协会官网每小时自动同步。</p>
                   <el-button type="primary" plain size="small" :loading="refreshingSolved" @click="refreshSolved">
-                    刷新刷题数
+                    刷新历史统计
                   </el-button>
                 </div>
               </div>
@@ -338,10 +338,10 @@ const handleForceSettle = async () => {
 const refreshSolved = async () => {
   if (refreshingSolved.value) return
   try {
-    await ElMessageBox.confirm('刷新全队刷题数可能需要几分钟，确定继续吗？', '刷新刷题数')
+    await ElMessageBox.confirm('刷新训练历史使用的各 OJ 刷题数可能需要几分钟，确定继续吗？', '刷新训练历史统计')
     refreshingSolved.value = true
     const result = await refreshAllMembersApi()
-    ElMessage.info(`刷题数刷新完成，成功 ${result.successCount} 人，失败 ${result.failCount} 人。`)
+    ElMessage.info(`训练历史刷题统计已刷新，成功 ${result.successCount} 人，失败 ${result.failCount} 人。`)
   } catch {
     // API errors are displayed by the request client.
   } finally {
