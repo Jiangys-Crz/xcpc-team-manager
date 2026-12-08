@@ -4,7 +4,7 @@ export interface MemberImportRow {
   rowNumber: number
   realName: string
   studentId: string
-  grade: string
+  grade: number | string | null
   tsize: string
   status: 'new' | 'update' | 'error'
   message: string

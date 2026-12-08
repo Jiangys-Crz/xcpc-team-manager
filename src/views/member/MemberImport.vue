@@ -19,7 +19,7 @@
       <template v-if="!rows.length">
         <section class="import-section">
           <h2>1. 下载并填写模板</h2>
-          <p>保留前两行的列名和填写说明，从第 3 行开始填写，每行一名队员。</p>
+          <p>保留前两行的列名和填写说明，从第 3 行开始填写，每行一名队员。年级填写四位入学年份，例如 2026。</p>
           <el-button :icon="Download" :loading="downloading" @click="downloadTemplate">
             下载 Excel 模板
           </el-button>
@@ -73,7 +73,9 @@
           </el-table-column>
           <el-table-column prop="realName" label="姓名" min-width="100" />
           <el-table-column prop="studentId" label="学号" min-width="135" />
-          <el-table-column prop="grade" label="年级" min-width="95" />
+          <el-table-column prop="grade" label="年级" min-width="95">
+            <template #default="{ row }">{{ formatGrade(row.grade) || row.grade || '—' }}</template>
+          </el-table-column>
           <el-table-column prop="tsize" label="T恤尺码" width="90" />
           <el-table-column prop="message" label="校验说明" min-width="210" />
         </el-table>
@@ -97,6 +99,7 @@ import {
   type MemberImportRow,
 } from '@/api/member-import'
 import { downloadBlob } from '@/utils/download'
+import { formatGrade } from '@/utils/grade'
 
 const router = useRouter()
 const fileInput = ref<HTMLInputElement>()

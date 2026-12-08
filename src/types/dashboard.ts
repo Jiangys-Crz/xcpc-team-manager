@@ -12,7 +12,7 @@ export interface IUser {
   college: string
   gender: Gender
   professional: string
-  grade: string
+  grade: number
   role: Role
   status: Status
   trainingTeam?: TrainingTeam

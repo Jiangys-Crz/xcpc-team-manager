@@ -9,7 +9,7 @@ export interface RetirementUser {
   trainingTeam?: 'First' | 'Second' | string
   college?: string
   professional?: string
-  grade?: string
+  grade?: number
   phone?: string
   email?: string
 }

@@ -41,7 +41,7 @@ export interface User {
   college: string // 必填
   gender: Gender // 必填
   professional: string // 必填
-  grade: string // 必填
+  grade: number
   studentId: string // 必填
   phone: string // 必填
   idCard: string // 必填
@@ -121,7 +121,7 @@ export interface ActiveMemberExportRow extends WebsitePracticeStats {
   gender: Gender | string
   college: string
   professional: string
-  grade: string
+  grade: number
   studentId: string
   phone: string
   idCard: string

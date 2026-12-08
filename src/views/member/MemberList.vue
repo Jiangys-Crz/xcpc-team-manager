@@ -53,10 +53,11 @@
               maxlength="100"
             />
           </el-form-item>
-          <el-form-item label="年级">
+          <el-form-item label="年级" :error="gradeQuery === undefined ? '请输入年份数字，例如 2026' : ''">
             <el-input
               v-model="filterForm.grade"
-              placeholder="例如：2023级"
+              placeholder="入学年份，例如 2026"
+              inputmode="numeric"
               clearable
               maxlength="100"
             />
@@ -105,7 +106,8 @@
         <div class="filter-footer">
           <div class="filter-summary" role="status" aria-live="polite">
             <span class="live-filter-hint"><span class="live-filter-dot" />实时筛选</span>
-            <span v-if="loading">正在更新结果…</span>
+            <span v-if="gradeQuery === undefined">年级格式有误</span>
+            <span v-else-if="loading">正在更新结果…</span>
             <span v-else-if="loadFailed">暂时无法加载，筛选内容已保留</span>
             <span v-else-if="hasActiveFilters && pagination.total === 0"
               >未找到匹配队员，筛选内容已保留</span
@@ -195,7 +197,7 @@
             v-if="!loading"
             :image-size="88"
             :description="
-              loadFailed ? '队员列表加载失败，可点击刷新官网统计重试' : hasActiveFilters ? '没有找到符合条件的队员，可调整筛选条件' : '暂无队员信息'
+              gradeQuery === undefined ? '请检查年级筛选条件' : loadFailed ? '队员列表加载失败，可点击刷新官网统计重试' : hasActiveFilters ? '没有找到符合条件的队员，可调整筛选条件' : '暂无队员信息'
             "
           />
           <span v-else>正在加载队员信息…</span>
@@ -239,7 +241,9 @@
           </template>
         </el-table-column>
 
-        <el-table-column prop="grade" label="年级" min-width="120" sortable />
+        <el-table-column prop="grade" label="年级" min-width="120" sortable>
+          <template #default="{ row }">{{ formatGrade(row.grade) || '—' }}</template>
+        </el-table-column>
 
         <el-table-column prop="trainingTeam" label="队伍" min-width="100" align="center">
           <template #default="{ row }">
@@ -489,8 +493,8 @@
                   ><el-form-item label="专业"><el-input v-model="form.professional" /></el-form-item
                 ></el-col>
                 <el-col :span="12"
-                  ><el-form-item label="年级"
-                    ><el-input v-model="form.grade" placeholder="如: 2021级" /></el-form-item
+                  ><el-form-item label="年级" prop="grade"
+                    ><el-input v-model="form.grade" inputmode="numeric" placeholder="四位入学年份，例如 2026" /></el-form-item
                 ></el-col>
                 <el-col :span="12"
                   ><el-form-item label="学号"><el-input v-model="form.studentId" /></el-form-item
@@ -566,7 +570,7 @@
           <el-descriptions-item label="学号">{{ currentUser.studentId }}</el-descriptions-item>
           <el-descriptions-item label="学院">{{ currentUser.college }}</el-descriptions-item>
           <el-descriptions-item label="专业">{{ currentUser.professional }}</el-descriptions-item>
-          <el-descriptions-item label="年级">{{ currentUser.grade }}</el-descriptions-item>
+          <el-descriptions-item label="年级">{{ formatGrade(currentUser.grade) || '—' }}</el-descriptions-item>
           <el-descriptions-item label="队伍">
             {{ formatTrainingTeam(currentUser.trainingTeam) }}
           </el-descriptions-item>
@@ -685,6 +689,7 @@ import UserContestHistory from './components/UserContestHistory.vue'
 import { resetUserPasswordApi } from '@/api/config'
 import { useUserStore } from '@/stores/user'
 import { formatTime } from '@/utils/helps'
+import { formatGrade, gradeFilter, parseGrade } from '@/utils/grade'
 
 const roleOptions: Role[] = ['Captain', 'Vice-Captain', 'Student-Coach', 'Member']
 const tsizeOptions: TShirtSize[] = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'XXXXL']
@@ -763,6 +768,7 @@ const filterForm = reactive<Record<string, string>>({
   status: '',
   trainingTeam: '',
 })
+const gradeQuery = computed(() => gradeFilter(filterForm.grade || ''))
 const hasActiveFilters = computed(() =>
   Boolean(practiceRange.value) || Boolean(practiceSort.value) || Object.values(filterForm).some((value) => typeof value === 'string' && Boolean(value.trim())),
 )
@@ -771,7 +777,8 @@ let requestId = 0
 let resettingFilters = false
 let disposed = false
 
-const initialForm: MemberWriteData = {
+type MemberForm = Omit<MemberWriteData, 'grade'> & { grade: string }
+const initialForm: MemberForm = {
   username: '',
   realName: '',
   avatar: '',
@@ -790,9 +797,9 @@ const initialForm: MemberWriteData = {
   createdAt: '',
 }
 
-const form = reactive<MemberWriteData>({ ...initialForm })
+const form = reactive<MemberForm>({ ...initialForm })
 
-const rules = reactive<FormRules<MemberWriteData>>({
+const rules = reactive<FormRules<MemberForm>>({
   username: [{ required: true, message: '必须填写登录账号', trigger: 'blur' }],
   role: [{ required: true, message: '必须选择角色', trigger: 'change' }],
   status: [{ required: true, message: '必须选择状态', trigger: 'change' }],
@@ -804,7 +811,12 @@ const rules = reactive<FormRules<MemberWriteData>>({
   phone: [{ required: true, message: '手机号必填', trigger: 'blur' }],
   email: [{ required: true, message: '邮箱必填', trigger: 'blur' }],
   studentId: [{ required: true, message: '学号必填', trigger: 'blur' }],
-  grade: [{ required: true, message: '年级必填', trigger: 'blur' }],
+  grade: [{
+    required: true, trigger: 'blur',
+    validator: (_rule, value, callback) => callback(
+      parseGrade(value) === undefined ? new Error('请填写四位入学年份，例如 2026') : undefined,
+    ),
+  }],
   college: [{ required: true, message: '学院必填', trigger: 'blur' }],
   professional: [{ required: true, message: '专业必填', trigger: 'blur' }],
 })
@@ -1030,7 +1042,7 @@ const handleExportActiveMembers = async () => {
         member.gender,
         member.college,
         member.professional,
-        member.grade,
+        formatGrade(member.grade),
         formatTrainingTeam(member.trainingTeam),
         formatRole(member.role),
         asTextCell(member.phone),
@@ -1067,6 +1079,13 @@ const fetchData = async () => {
   loading.value = true
   lastFetchAt = Date.now()
   loadFailed.value = false
+  if (gradeQuery.value === undefined) {
+    tableData.value = []
+    pagination.total = 0
+    memberTable.value?.clearSelection()
+    loading.value = false
+    return
+  }
   const filterText = (key: string) => (filterForm[key] || '').trim()
   const params: UserParams = {
     page: pagination.page,
@@ -1076,7 +1095,7 @@ const fetchData = async () => {
     ...(filterText('username') && { account: filterText('username') }),
     ...(filterText('realName') && { realName: filterText('realName') }),
     ...(filterText('college') && { college: filterText('college') }),
-    ...(filterText('grade') && { grade: filterText('grade') }),
+    ...(gradeQuery.value && { grade: gradeQuery.value }),
     ...(filterForm.gender && { gender: filterForm.gender }),
     ...(filterForm.role && { role: filterForm.role }),
     ...(filterForm.status && { status: filterForm.status }),
@@ -1165,7 +1184,9 @@ const openDialog = (type: 'add' | 'edit', row?: User) => {
     setTimeout(() => formRef.value?.clearValidate(), 0)
   } else if (row) {
     const keys = Object.keys(initialForm) as (keyof MemberWriteData)[]
-    Object.assign(form, Object.fromEntries(keys.map((key) => [key, row[key]])), { _id: row._id })
+    Object.assign(form, Object.fromEntries(keys.map((key) => [key, row[key]])), {
+      _id: row._id, grade: formatGrade(row.grade),
+    })
   }
 }
 
@@ -1174,10 +1195,13 @@ const submitForm = async () => {
   if (!formRef.value) return
   await formRef.value.validate(async (valid) => {
     if (valid) {
+      const grade = parseGrade(form.grade)
+      if (grade === undefined) return
+      const payload: MemberWriteData = { ...form, grade }
       submitting.value = true
       try {
         if (dialogType.value === 'add') {
-          await addMemberApi(form)
+          await addMemberApi(payload)
           ElMessage.success('添加成功')
         } else {
           const id = form._id
@@ -1185,7 +1209,7 @@ const submitForm = async () => {
             ElMessage.error('无 ID')
             return // 这里的 return 在 catch 外面是可以的，或者抛出异常
           }
-          await updateMemberApi(id, form)
+          await updateMemberApi(id, payload)
           ElMessage.success('修改已保存')
         }
         dialogVisible.value = false

@@ -103,7 +103,7 @@
               </el-descriptions-item>
 
               <el-descriptions-item label="年级">
-                {{ userInfo.grade }}
+                {{ formatGrade(userInfo.grade) || '—' }}
               </el-descriptions-item>
 
               <el-descriptions-item label="联系电话">
@@ -217,6 +217,7 @@ import type { User } from '@/types/user'
 import AssociationHonors from '@/components/AssociationHonors.vue'
 import MemberRating from '@/components/MemberRating.vue'
 import { formatDate, formatTime } from '@/utils/helps'
+import { formatGrade } from '@/utils/grade'
 
 const userStore = useUserStore()
 const loading = ref(false)

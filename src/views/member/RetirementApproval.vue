@@ -29,7 +29,7 @@
           <template #default="{ row }">
             <div class="member-name">{{ row.userId?.realName || '-' }}</div>
             <div class="member-meta">{{ row.userId?.studentId || '-' }}</div>
-            <div class="member-meta">{{ row.userId?.college || '-' }} / {{ row.userId?.grade || '-' }}</div>
+            <div class="member-meta">{{ row.userId?.college || '-' }} / {{ formatGrade(row.userId?.grade) || '—' }}</div>
           </template>
         </el-table-column>
 
@@ -111,6 +111,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
+import { formatGrade } from '@/utils/grade'
 import { getRetirementsApi, handleRetirementApi } from '@/api/retirement'
 import type { RetirementRequest, RetirementStatus } from '@/types/retirement'
 
